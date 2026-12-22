@@ -30,7 +30,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Verify startup window and engine fixes
-        run: node --test test/command-name-validation.test.cjs test/custom-engine-edit.test.cjs test/startup-window.test.cjs test/portable-opencode.test.cjs test/windows-command-fallback.test.cjs test/agent-project-folder.test.cjs test/webhook-endpoints.test.cjs
+        run: node --test test/command-name-validation.test.cjs test/custom-engine-edit.test.cjs test/startup-window.test.cjs test/portable-opencode.test.cjs test/windows-command-fallback.test.cjs test/agent-project-folder.test.cjs test/webhook-endpoints.test.cjs test/hire-templates.test.cjs
       - name: Type check
         run: npm run typecheck
       - name: Build isolated unsigned app
@@ -43,7 +43,7 @@ jobs:
           node -e "const a=require('@electron/asar'); const p=JSON.parse(a.extractFile('dist/win-unpacked/resources/app.asar','package.json')); if(p.name!=='munder-classic-dotbridge'||p.productName!=='Munder Classic DotBridge') process.exit(1)"
           if ($LASTEXITCODE) { throw 'Packaged identity not isolated' }
           if (!(Test-Path -LiteralPath 'dist/win-unpacked/Munder Classic DotBridge.exe')) { throw 'Expected executable absent' }
-          Copy-Item -LiteralPath 'LICENSE','LICENSE-ASSETS','docs/local-dot-bridge.md','tools/dot-bridge.cjs' -Destination 'dist/win-unpacked'
+          Copy-Item -LiteralPath 'LICENSE','LICENSE-ASSETS','docs/local-dot-bridge.md','docs/classic-agent-templates.md','tools/dot-bridge.cjs' -Destination 'dist/win-unpacked'
           New-Item -ItemType Directory -Path 'dist/win-unpacked/claude-mcp' | Out-Null
           Copy-Item -LiteralPath 'tools/claude-mcp/server.py','tools/claude-mcp/requirements.txt','tools/claude-mcp/test_server.py','tools/claude-mcp/README.md' -Destination 'dist/win-unpacked/claude-mcp'
           @'
@@ -67,7 +67,7 @@ jobs:
           '@ | Set-Content -LiteralPath 'dist/win-unpacked/README-DotBridge.txt' -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
-          name: munder-classic-opencode-v2-windows-x64
+          name: munder-classic-agent-templates-windows-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 3

@@ -13,6 +13,7 @@ import { OFFICE_CAST, DEFAULT_CHARACTER, type OfficeCharacterName } from '@/scen
 import { type AccentColorName } from '@/design/tokens';
 import type { HireManifest } from '@shared/hire';
 import { hireQueueProgress } from '@shared/hireQueue';
+import { GALLERY_TEMPLATE_PROVIDERS, galleryProviderFor, loadGalleryTemplate, searchGalleryTemplates } from '@shared/hireTemplates';
 import { nameAfterPick } from '@shared/pickName';
 import { MCP_CATALOG } from '@shared/mcpCatalog';
 import { lastSegment } from '@shared/pathName';
@@ -236,6 +237,11 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
   );
   const [description, setDescription] = useState(pendingHire?.description ?? 'a fresh harness');
   const [hireMeta, setHireMeta] = useState<HireManifest | null>(pendingHire);
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [templateId, setTemplateId] = useState('');
+  const [templateProvider, setTemplateProvider] = useState(() => galleryProviderFor(initialProvider));
+  const templateRoles = searchGalleryTemplates(templateQuery);
+  const selectedTemplate = templateRoles.find((r) => r.id === templateId);
 
   // Picking a model rebuilds the command; the command field stays editable for
   // power users (it's the source of truth for the actual spawn).
@@ -420,6 +426,18 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
     }
   };
 
+  const importGalleryTemplate = () => {
+    if (busy || pendingHire || !selectedTemplate) return;
+    setError(undefined);
+    const result = loadGalleryTemplate(selectedTemplate.id, templateProvider);
+    if (!result.ok || !result.manifest) {
+      setError(result.errors.join(' · ') || 'Could not load agent template.');
+      return;
+    }
+    // Same validated, explicit-review workflow as importing a local file.
+    enqueuePendingHires([result.manifest]);
+  };
+
   const skipHire = () => {
     if (!pendingHire) return;
     setError(undefined);
@@ -596,6 +614,55 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
               around the section pane. maxHeight keeps the dialog within the
               viewport (title bar stays pinned). */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, maxHeight: '86vh', overflowY: 'auto' }}>
+            {!pendingHire && (
+              <section aria-label="Agent templates" style={{
+                padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8,
+                background: 'var(--cth-cream-100)',
+                boxShadow: 'inset 0 0 0 1px var(--cth-ink-300)'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                  <strong style={{ fontSize: 14, color: 'var(--cth-ink-900)' }}>
+                    {tr('addAgent.galleryTitle', { defaultValue: 'Agent templates' })}
+                  </strong>
+                  <span style={{ fontSize: 11, color: 'var(--cth-ink-700)' }}>
+                    {tr('addAgent.galleryCount', { defaultValue: '20 public roles · 60 engine variants' })}
+                  </span>
+                </div>
+                <input aria-label="Search agent templates" type="search" value={templateQuery}
+                  onChange={(e) => setTemplateQuery(e.target.value)}
+                  placeholder={tr('addAgent.gallerySearch', { defaultValue: 'Search roles (developer, QA, design…)' })}
+                  style={inputStyle} disabled={busy} />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: '1 1 260px', minWidth: 0, fontSize: 12 }}>
+                    {tr('addAgent.galleryRole', { defaultValue: 'Template' })}
+                    <select aria-label="Template role" value={selectedTemplate?.id ?? ''}
+                      onChange={(e) => setTemplateId(e.target.value)} style={inputStyle} disabled={busy}>
+                      <option value="">{tr('addAgent.galleryChoose', { defaultValue: 'Choose a role…' })}</option>
+                      {templateRoles.map((r) => (
+                        <option key={r.id} value={r.id}>{r.name} · {r.description}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: '0 1 175px', fontSize: 12 }}>
+                    {tr('addAgent.galleryEngine', { defaultValue: 'Engine variant' })}
+                    <select aria-label="Template engine variant" value={templateProvider}
+                      onChange={(e) => setTemplateProvider(galleryProviderFor(e.target.value))}
+                      style={inputStyle} disabled={busy}>
+                      {GALLERY_TEMPLATE_PROVIDERS.map((p) => (
+                        <option key={p} value={p}>{providerPreset(p).label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <PixelButton variant="secondary" size="md" onClick={importGalleryTemplate} disabled={busy || !selectedTemplate}>
+                    {tr('addAgent.galleryLoad', { defaultValue: 'Load template' })}
+                  </PixelButton>
+                </div>
+                <span style={{ fontSize: 12, color: 'var(--cth-ink-700)', lineHeight: '16px' }}>
+                  {tr('addAgent.galleryReview', { defaultValue: 'Prefills the editable role, model and briefing. Change the engine if needed, choose a workspace, then review and Spawn. No automatic launch or template token cap.' })}
+                </span>
+                {selectedTemplate && <span style={{ fontSize: 12, color: 'var(--cth-ink-900)' }}>{selectedTemplate.description}</span>}
+              </section>
+            )}
             {hireMeta && (
               <div style={{
                 padding: '6px 10px',
