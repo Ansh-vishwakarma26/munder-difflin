@@ -255,3 +255,54 @@ test('a secretless endpoint is never served', async () => {
   });
   assert.equal(res.status, 401);
 });
+
+test('local-only webhook binds to loopback, skips the relay and keeps approval and auth', async () => {
+  let tunnelCalls = 0;
+  const { server, seen } = makeServer({pending: true, opts: {
+    localOnly: true,
+    openTunnel: async () => { tunnelCalls++; throw new Error('unexpected relay'); }
+  }});
+  try {
+    const started = await server.start();
+    assert.equal(started.ok, true);
+    assert.equal(tunnelCalls, 0);
+    assert.equal(server.publicUrl(), null);
+    assert.equal(server.server.address().address, '127.0.0.1');
+    const url = new URL('/alpha', server.localUrl());
+    const body = JSON.stringify({ message: 'Ping' });
+    const denied = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','x-md-webhook-secret':'wrong'},body});
+    assert.equal(denied.status, 401);
+    assert.equal(seen.length, 0);
+    const allowed = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','x-md-webhook-secret': SECRET_A},body});
+    assert.equal(allowed.status, 202);
+    assert.equal((await allowed.json()).pending,true);
+    assert.equal(seen.length, 1);
+    const status = await fetch(url, {headers:{'x-md-webhook-token':'good-token'}});
+    assert.equal(status.status, 200);
+    assert.equal((await status.json()).status,'todo');
+  } finally { server.stop(); }
+  assert.equal(server.localUrl(), null);
+});
+
+test('CLI submits a held directive, polls status, and rejects non-local destinations', async () => {
+  const { execFile } = require('node:child_process');
+  const { promisify } = require('node:util');
+  const run = promisify(execFile);
+  const path = require('node:path');
+  const script = path.resolve(__dirname,'../tools/dot-bridge.cjs');
+  const { server, seen } = makeServer({pending:true, opts:{localOnly:true}});
+  try {
+    assert.equal((await server.start()).ok,true);
+    const env = { ...process.env, MD_BRIDGE_URL:`${server.localUrl()}/alpha`, MD_BRIDGE_SECRET:SECRET_A, MD_BRIDGE_TOKEN:'good-token' };
+    let result = await run(process.execPath,[script,'send','Connection check'],{env});
+    assert.equal(JSON.parse(result.stdout).pending,true);
+    assert.equal(seen[0].msg.message,'Connection check');
+    assert.equal(seen[0].msg.kind,'directive');
+    assert.equal(result.stdout.includes(SECRET_A),false);
+    result = await run(process.execPath,[script,'status'],{env});
+    assert.equal(JSON.parse(result.stdout).status,'todo');
+    await assert.rejects(run(process.execPath,[script,'send','Connection check'],{env:{...env,MD_BRIDGE_URL:'https://example.invalid/alpha'}}), /must be an exact/);
+    await assert.rejects(run(process.execPath,[script,'send','Connection check'],{env:{...env,MD_BRIDGE_SECRET:'invalid-secret'}}), /HTTP 401/);
+    assert.equal(seen.length,1);
+  } finally {server.stop();}
+});

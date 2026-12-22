@@ -3917,6 +3917,7 @@ async function startWebhookServer(): Promise<{ ok: boolean; url?: string; error?
   const cfg = readConfig();
   const server = new WebhookServer({
     port: cfg.webhookPort && cfg.webhookPort > 0 ? cfg.webhookPort : WEBHOOK_DEFAULT_PORT,
+    localOnly: process.env.MD_WEBHOOK_LOCAL_ONLY === '1',
     endpoints,
     onMessage: handleWebhookMessage,
     lookupStatus: lookupWebhookStatus,
@@ -3974,7 +3975,7 @@ function reconcileWebhookServer(): void {
  *  when no tunnel has ever come up — the UI shows the endpoint, just not a URL
  *  it could hand out yet. */
 function webhookEndpointUrls(): { id: string; url: string }[] {
-  const base = (webhookServer?.publicUrl() ?? lastWebhookUrl ?? '').replace(/\/+$/, '');
+  const base = (webhookServer?.localUrl() ?? webhookServer?.publicUrl() ?? (process.env.MD_WEBHOOK_LOCAL_ONLY === '1' ? '' : lastWebhookUrl) ?? '').replace(/\/+$/, '');
   return (readConfig().webhookTriggers ?? []).map((t) => ({
     id: t.id,
     url: base ? `${base}/${encodeURIComponent(t.id)}` : ''
@@ -6533,7 +6534,7 @@ const webhooksStatusHere = () => (automationArming?.check(), {
  *  stopped first, because a running server only re-points its endpoints. */
 ipcMain.handle('webhooks:retry', async () => {
   if (webhookStarting) return { ok: false, error: 'already starting' };
-  if (webhookServer && !webhookServer.publicUrl()) stopWebhookServer();
+  if (webhookServer && !webhookServer.publicUrl() && !webhookServer.localUrl()) stopWebhookServer();
   return startWebhookServer();
 });
 

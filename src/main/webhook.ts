@@ -112,6 +112,8 @@ export interface WebhookTaskStatus {
 export interface WebhookServerOptions {
   /** Local TCP port the HTTP server binds to (and the tunnel forwards to). */
   port: number;
+  /** Explicit local-only mode: loopback binding, no public relay. */
+  localOnly?: boolean;
   /** The endpoints to serve. May be swapped later with `setEndpoints`. */
   endpoints: WebhookEndpoint[];
   /** How the public tunnel is opened. The app leaves this out and gets
@@ -190,6 +192,7 @@ export class WebhookServer {
   private port: number;
   /** The port config asked for. Only ever reported, never bound again. */
   private readonly requestedPort: number;
+  private readonly localOnly: boolean;
   /** Set when the asked for port was taken and the server moved off it. */
   private movedFromPort: number | undefined;
   private readonly tunnelOpener?: (port: number) => Promise<string>;
@@ -215,6 +218,7 @@ export class WebhookServer {
     this.replayWindowMs = typeof opts.replayWindowMs === 'number' && opts.replayWindowMs > 0 ? opts.replayWindowMs : 0;
     this.port = opts.port;
     this.requestedPort = opts.port;
+    this.localOnly = opts.localOnly === true;
     this.tunnelOpener = opts.openTunnel;
     this.onTunnelUrl = opts.onTunnelUrl;
     this.onMessage = opts.onMessage;
@@ -253,6 +257,11 @@ export class WebhookServer {
   /** The public tunnel URL, or null when no tunnel is up. */
   publicUrl(): string | null {
     return this.tunnelUrl;
+  }
+
+  /** The local-only address, never a public tunnel. */
+  localUrl(): string | null {
+    return this.localOnly && this.server?.listening ? `http://127.0.0.1:${this.port}` : null;
   }
 
   /** Where the server really is, for Settings (shared/boundPort.ts). Empty when
@@ -301,6 +310,7 @@ export class WebhookServer {
       }
     }
     const bound = this.boundPort();
+    if (this.localOnly) return { ok: true, ...bound };
     try {
       const url = await this.openTunnel();
       if (!url) throw new Error('tunnelmole returned empty URL');
@@ -328,14 +338,16 @@ export class WebhookServer {
       const server = createServer((req, res) => this.handleRequest(req, res));
       const onError = (e: Error): void => reject(e);
       server.once('error', onError);
-      server.listen(port, () => {
+      const onListening = (): void => {
         server.off('error', onError);
         this.server = server;
         // Port 0 means "any": read back the one the system gave.
         const addr = server.address();
         this.port = addr && typeof addr === 'object' ? addr.port : port;
         resolve();
-      });
+      };
+      if (this.localOnly) server.listen(port, '127.0.0.1', onListening);
+      else server.listen(port, onListening);
     });
   }
 
