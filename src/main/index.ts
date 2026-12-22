@@ -2,6 +2,8 @@
 // other module here is evaluated (src/core/paths.ts).
 import './electronPaths';
 import { AgentDemand } from '../core/agentDemand';
+import { folderSwitchBlocker, projectFolderOverride } from '../shared/agentProjectFolder';
+import { isTempAgentId } from '../shared/tempAgent';
 import { localDemandAllowed } from '../shared/localDemand';
 import { joinCommandLine, tokenizeCommand } from '../shared/commandLine';
 import { commandWithModel } from '../shared/liveModel';
@@ -4596,8 +4598,22 @@ async function claudeHookTransport(command: string, cwd: string): Promise<HookTr
  *  receive this PTY's output (null → the primary window). Bound on first use,
  *  so every index.ts object it reads exists by then. */
 let boundSpawnAgent: ((opts: AgentSpawnOptions, owner: Electron.WebContents | null) => Promise<SpawnResult>) | null = null;
-function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebContents | null): Promise<SpawnResult> {
-  return startAgent(opts, owner);
+async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebContents | null): Promise<SpawnResult> {
+  const id = opts.hive?.id;
+  const agents = id && hive.enabled() ? hive.registry().agents : undefined;
+  const rec = id && agents && Object.hasOwn(agents, id) ? agents[id] : undefined;
+  const project = projectFolderOverride(rec);
+  if (!project || !opts.hive || !id) return startAgent(opts, owner);
+  const { name, role, capabilities, isGod, isAssistant } = opts.hive;
+  const provider = inferAgentProvider(opts.command, opts.provider ?? opts.hive.provider);
+  // Never reuse the old cwd or explicit session flags from a cached recipe.
+  const next: AgentSpawnOptions = { ...opts, cwd: project.cwd, isolate: false,
+    hive: { id, name, role, capabilities, isGod, isAssistant, provider, cwd: project.cwd },
+    args: withoutResume(opts.args ?? [], providerPreset(provider)), resumeSessionId: undefined,
+    resume: project.fresh ? false : opts.resume, requireResume: project.fresh ? false : opts.requireResume };
+  const result = await startAgent(next, owner);
+  if (result.ok && project.fresh && ptyForAgent(id)) hive.finishProjectFolderStart(id, project.cwd);
+  return result;
 }
 /** One lifecycle per office. A terminal view only reads its existing xterm buffer. */
 function keepDemandScreen(ptyId: string): void {
@@ -5559,6 +5575,39 @@ ipcMain.handle('hive:registry', () => hive.registry());
 ipcMain.handle('hive:renameAgent', (_evt, id: unknown, name: unknown) => {
   if (typeof id !== 'string' || typeof name !== 'string') return { ok: false, error: 'Invalid rename request' };
   return hive.renameAgent(id, name);
+});
+ipcMain.handle('hive:changeAgentProjectFolder', (_evt, id: unknown, folder: unknown) => {
+  if (typeof id !== 'string' || typeof folder !== 'string' || !hive.enabled()) return { ok: false, error: 'Invalid folder change.' };
+  const reg = hive.registry();
+  const agent = Object.hasOwn(reg.agents, id) ? reg.agents[id] : undefined;
+  if (!agent) return { ok: false, error: 'Agent not found.' };
+  const snap = roster.read();
+  const cards = (snap?.agents ?? []) as Array<{ id?: string; ptyId?: string; worktreePath?: string; command?: string }>;
+  const card = cards.find(a => a?.id === id);
+  const pending = [...pendingCliSetup.values(), ...pendingCliMissing.values(), ...pendingInstallRelaunch.values(), ...pendingCodexFolders.values()]
+    .some(r => r.opts.hive?.id === id);
+  const ledger = hive.tasks() as { tasks?: HiveTask[] } | null;
+  const tasks = ledger?.tasks;
+  const blocker = folderSwitchBlocker({ sleeping: agent.sleeping === true && !agent.archived,
+    running: !!ptyForAgent(id), starting: agentDemand.starting(id) || pending,
+    reserved: agent.isGod === true || agent.isAssistant === true || agent.role === 'temp' || isTempAgentId(id) || reg.godId === id || liveWorkers.has(id),
+    isolated: !!card?.worktreePath || worktreePaths.has(id) || (!!card?.ptyId && worktreePaths.has(card.ptyId)),
+    pendingWork: !Array.isArray(tasks) || tasks.some(t => t.assignee === id && t.status !== 'done') || !!hive.inboxBacklog(id)
+      || !!snap?.queues?.[id]?.length || workerWake.waitsOnPerson(id) || workerWake.openTurn(id),
+    hasCard: !!card });
+  if (blocker) return { ok: false, error: blocker };
+  if (inferAgentProvider(card?.command, agent.provider) === 'custom' || /(?:^|\s)(?:--cwd|--cd|--project|--directory|-C|--continue|--session-id)(?:=|\s|$)/.test(card?.command ?? '')) {
+    return { ok: false, error: 'This CLI command may specify its own working folder. Create a new agent with the desired folder.' };
+  }
+  const changed = hive.changeSleepingAgentProject(id, folder);
+  if (!changed.ok || !changed.cwd || !snap) return changed;
+  // The registry override above stays authoritative even if an old renderer
+  // mirror writes meanwhile or the app exits before the roster write.
+  const cwd = changed.cwd;
+  const result = roster.write({ ...snap, agents: snap.agents.map(a => (a as { id?: string })?.id === id
+    ? { ...(a as object), cwd, project: basename(cwd) } : a) });
+  if (!result.ok) return { ...changed, warning: 'Folder saved; roster sync will be refreshed when the agent wakes.' };
+  return changed;
 });
 ipcMain.handle('hive:setAgentHold', (_evt, id: unknown, hold: unknown) => {
   if (typeof id !== 'string' || typeof hold !== 'boolean') return { ok: false, error: 'Invalid hold request' };

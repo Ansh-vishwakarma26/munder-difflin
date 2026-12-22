@@ -42,6 +42,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const [model, setModel] = useState<string | undefined>(agent.model);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
+  const [projectFolder, setProjectFolder] = useState(agent.cwd);
+  const [folderError, setFolderError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     void window.cth.getConfig().then(setConfig).catch(() => setConfig(null));
@@ -56,6 +59,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setModel(agent.model);
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
+    setProjectFolder(agent.cwd);
+    setFolderError('');
   }, [agent.id]);
 
   const pickProvider = (id: AgentProvider) => {
@@ -72,15 +77,43 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   // The Engine note is said only once the provider or model differs from the agent's (0.5.8, god, 9 Nov 2026).
   const engineEdited = provider !== inferAgentProvider(agent.command, agent.provider) || (model ?? '') !== (agent.model ?? '');
 
-  const save = () => {
+  const canChangeFolder = !!agent.sleeping && !agent.waking && !agent.isGod && !agent.isAssistant && !agent.worktreePath;
+  const chooseProject = async () => {
+    setFolderError('');
+    try {
+      const result = await window.cth.chooseFolder();
+      if (result.ok) setProjectFolder(result.path);
+    } catch { setFolderError('Could not open the folder picker.'); }
+  };
+
+  const save = async () => {
+    if (saving) return;
+    setFolderError('');
+    setSaving(true);
+    let folderPatch: Partial<Agent> = {};
+    let folderWarning: string | undefined;
+    if (projectFolder !== agent.cwd) {
+      if (engineEdited) { setSaving(false); setFolderError('Save the engine change separately before switching folders.'); return; }
+      if (useStore.getState().messageQueues[agent.id]?.length) { setSaving(false); setFolderError('Finish or remove pending messages before switching folders.'); return; }
+      if (!canChangeFolder) { setSaving(false); setFolderError('Wait for the agent to be sleeping and finish its work first.'); return; }
+      try {
+        const result = await window.cth.changeAgentProjectFolder(agent.id, projectFolder);
+        if (!result.ok || !result.cwd) { setFolderError(result.error ?? 'Folder change failed.'); setSaving(false); return; }
+        folderPatch = { cwd: result.cwd, project: result.cwd.split(/[\\/]/).filter(Boolean).pop() ?? result.cwd };
+        folderWarning = result.warning;
+        setProjectFolder(result.cwd);
+      } catch { setFolderError('Folder change could not be saved.'); setSaving(false); return; }
+    }
+
     const trimmedName = name.trim() || agent.name;
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
-    const command = config
+    const command = config && engineEdited
       ? buildSpawnCommand(config, model, provider)
       : agent.command;
 
     updateAgent(agent.id, {
+      ...folderPatch,
       name: trimmedName,
       character,
       accent,
@@ -90,12 +123,14 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
       description: trimmedDescription,
       goal: trimmedGoal || undefined
     });
+    setSaving(false);
+    if (folderWarning) { setFolderError(folderWarning); return; }
     onClose();
   };
 
   return (
     <div
-      onClick={onClose}
+      onClick={() => { if (!saving) onClose(); }}
       style={{
         position: 'fixed', inset: 0,
         background: 'rgba(26, 19, 32, 0.6)',
@@ -240,6 +275,18 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
               </div>
               <div style={{ minWidth: 0 }}>
+            <Section label="Project folder" hint="change where this agent works">
+              <Row label="Current / selected folder">
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input readOnly value={projectFolder} title={projectFolder} style={{ ...inputStyle, fontSize: 12, minWidth: 0, flex: 1 }} />
+                  <PixelButton size="sm" variant="secondary" onClick={() => void chooseProject()} disabled={!canChangeFolder || saving}>pick folder</PixelButton>
+                </div>
+              </Row>
+              <span style={{ fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-500)' }}>
+                {canChangeFolder ? 'Save to use the new folder on next wake. The agent keeps its identity and notes, starts a fresh conversation, and leaves old files alone.' : 'Only sleeping regular agents with no isolated worktree can switch project folders.'}
+              </span>
+              {folderError && <span role="alert" style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{folderError}</span>}
+            </Section>
             <Section label="Briefing" hint="description · goal">
               <Row label="Description">
                 <input
@@ -264,9 +311,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
             </div>
 
             <div data-edit-agent-actions style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4, flexShrink: 0 }}>
-              <PixelButton variant="ghost" size="md" onClick={onClose}>cancel</PixelButton>
+              <PixelButton variant="ghost" size="md" onClick={onClose} disabled={saving}>cancel</PixelButton>
               <div style={{ flex: 1 }} />
-              <PixelButton variant="primary" size="md" onClick={save}>save changes</PixelButton>
+              <PixelButton variant="primary" size="md" onClick={() => void save()} disabled={saving}>{saving ? 'saving…' : 'save changes'}</PixelButton>
             </div>
           </div>
         </PixelPanel>

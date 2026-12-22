@@ -1081,6 +1081,8 @@ const api = {
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:patchAgentRole', id, role),
   /** Rename an agent's display name. Its id, hive directory, and PTY are unchanged. */
+  changeAgentProjectFolder: (id: string, folder: string): Promise<{ ok: boolean; cwd?: string; error?: string; warning?: string }> =>
+    ipcRenderer.invoke('hive:changeAgentProjectFolder', id, folder),
   hiveRenameAgent: (id: string, name: string): Promise<{ ok: boolean; name?: string; error?: string }> =>
     ipcRenderer.invoke('hive:renameAgent', id, name),
   /** Put an agent on hold (the human has them 1:1) or take it off. Held agents

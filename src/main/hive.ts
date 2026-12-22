@@ -236,6 +236,12 @@ export interface AgentMeta {
 export interface RegistryAgent extends AgentMeta {
   status: 'idle' | 'working' | 'blocked' | 'gone';
   sleeping?: boolean;
+  /** Explicit owner-selected project folder; wins over stale roster and spawn recipes. */
+  projectFolder?: string;
+  /** The next launch after a folder change starts a fresh CLI conversation. */
+  freshProjectSession?: boolean;
+  /** Old project session keys are never accepted back from delayed hooks. */
+  retiredProjectSessions?: string[];
   lastSeen: number;
   /** A PERSON archived or stopped it (0.5.8; src/shared/agentLive.ts). The
    *  record is retained (not deleted) so its history/memory survive. It is not
@@ -1963,6 +1969,51 @@ export class HiveManager {
     this.atomicWriteJson(join(root, 'registry.json'), reg);
     this.appendLog({ kind: 'agent-sleep', agentId: id, sleeping });
   }
+  /** Persist an explicitly chosen folder without moving the project or agent's notes.
+   * Only the main-process owner action calls this after its live/task guards. */
+  changeSleepingAgentProject(id: string, folder: string): { ok: boolean; cwd?: string; error?: string } {
+    const root = this.root();
+    if (!root) return { ok: false, error: 'Office not ready.' };
+    try {
+      const reg = this.registry();
+      const agent = Object.hasOwn(reg.agents, id) ? reg.agents[id] : undefined;
+      if (!agent?.sleeping || agent.archived || agent.isGod || agent.isAssistant || agent.role === 'temp' || isTempAgentId(id)) {
+        return { ok: false, error: 'Only sleeping regular agents can change folders.' };
+      }
+      if (!isAbsolute(folder) || !statSync(folder).isDirectory()) return { ok: false, error: 'Pick an existing folder.' };
+      const cwd = realpathSync(folder);
+      if (dirname(cwd) === cwd) return { ok: false, error: 'Pick a project folder, not a whole drive.' };
+      const key = (p: string) => process.platform === 'win32' ? p.toLowerCase() : p;
+      let previous = agent.cwd;
+      try { previous = realpathSync(previous); } catch { /* old folder may have moved */ }
+      if (key(previous) === key(cwd)) return { ok: true, cwd: agent.cwd };
+      const old = agent.cwd;
+      // Old sessions remain on disk and in the hive history. They cannot be
+      // accidentally reopened against the new working directory.
+      const retiredProjectSessions = [...new Set([agent.sessionId, ...(agent.sessionHistory ?? []), ...(agent.refusedSessions ?? []), ...(agent.retiredProjectSessions ?? [])].filter((v): v is string => typeof v === 'string' && !!v))].slice(0, 64);
+      reg.agents[id] = { ...agent, cwd, cwdValid: true, projectFolder: cwd, freshProjectSession: true, retiredProjectSessions,
+        sessionId: undefined, sessionHistory: undefined, refusedSessions: undefined, lastSeen: Date.now() };
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
+      this.appendLog({ kind: 'agent-project-folder', agentId: id, previousCwd: old, cwd });
+      this.commit(`hive: project folder ${id}`);
+      return { ok: true, cwd };
+    } catch { return { ok: false, error: 'Could not save the project folder.' }; }
+  }
+
+  /** Clear only the fresh-session flag after a successful launch in this folder. */
+  finishProjectFolderStart(id: string, cwd: string): void {
+    const root = this.root();
+    if (!root) return;
+    try {
+      const reg = this.registry();
+      const agent = Object.hasOwn(reg.agents, id) ? reg.agents[id] : undefined;
+      if (!agent?.freshProjectSession || agent.projectFolder !== cwd) return;
+      reg.agents[id] = { ...agent, freshProjectSession: false };
+      this.atomicWriteJson(join(root, 'registry.json'), reg);
+      this.commit(`hive: project session started ${id}`);
+    } catch { /* leave fresh-start set and fail safe on a future restart */ }
+  }
+
   private demandWake: ((id: string) => void) | null = null;
   setDemandWake(wake: (id: string) => void): void { this.demandWake = wake; }
 
@@ -2222,6 +2273,7 @@ export class HiveManager {
       // Own entries only: the id comes from a hook payload, and '__proto__' must not reach Object.prototype.
       const agent = Object.hasOwn(reg.agents, agentId) ? reg.agents[agentId] : undefined;
       if (!agent || agent.sessionId === sessionId) return; // unknown agent or unchanged → no write
+      if (agent.retiredProjectSessions?.includes(sessionId) || (agent.freshProjectSession && agent.sleeping)) return;
       // Never a key the agent's engine refuses on sight (a Claude child's hook under an OpenCode agent).
       if (!sessionIdFits(agent.provider, sessionId)) return;
       agent.sessionHistory = pushSessionHistory(agent.sessionHistory, agent.sessionId);

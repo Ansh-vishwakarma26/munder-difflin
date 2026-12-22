@@ -1,0 +1,57 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loadTs = require('./load-ts.cjs');
+const { folderSwitchBlocker, projectFolderOverride } = loadTs('src/shared/agentProjectFolder.ts');
+const allowed = {sleeping:true, running:false, starting:false, reserved:false, isolated:false, pendingWork:false, hasCard:true};
+test('only a sleeping regular agent without worktree, tasks or queued prompts may change project', () => {
+  assert.equal(folderSwitchBlocker(allowed),null);
+  for (const field of ['running','starting','reserved','isolated','pendingWork']) assert.ok(folderSwitchBlocker({...allowed,[field]:true}),field);
+  assert.ok(folderSwitchBlocker({...allowed,sleeping:false}));
+  assert.ok(folderSwitchBlocker({...allowed,hasCard:false}));
+});
+test('a chosen registry project overrides stale cached recipes, fresh only for first launch', () => {
+  assert.equal(projectFolderOverride(undefined),null);
+  assert.equal(projectFolderOverride({}),null);
+  assert.equal(projectFolderOverride({projectFolder:{}}),null);
+  assert.deepEqual(projectFolderOverride({projectFolder:'D:/new',freshProjectSession:true}),{cwd:'D:/new',fresh:true});
+  assert.deepEqual(projectFolderOverride({projectFolder:'D:/new',freshProjectSession:false}),{cwd:'D:/new',fresh:false});
+});
+
+test('registry project switch preserves agent identity, notes and both folders; old resume IDs are detached', (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { setOfficePaths } = loadTs('src/core/paths.ts');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(),'md-project-switch-'));
+  t.after(() => { setOfficePaths(null); fs.rmSync(home,{recursive:true,force:true}); });
+  setOfficePaths({userData: () => home,bundled: (name) => path.join(home,name)});
+  const { HiveManager } = loadTs('src/main/hive.ts');
+  const manager = new HiveManager(() => home);
+  const old = path.join(home,'old'); const next = path.join(home,'new');
+  fs.mkdirSync(old); fs.mkdirSync(next);
+  fs.writeFileSync(path.join(old,'keep.txt'),'uncommitted');
+  fs.mkdirSync(path.join(home,'hive','agents','a1'),{recursive:true});
+  fs.writeFileSync(path.join(home,'hive','agents','a1','memory.md'),'agent notes');
+  const p=path.join(home,'hive','registry.json');
+  fs.writeFileSync(p,JSON.stringify({godId:'god',agents:{a1:{id:'a1',name:'A',role:'developer',provider:'claude',cwd:old,status:'idle',sleeping:true,lastSeen:0,sessionId:'old',sessionHistory:['older'],refusedSessions:['refused']},god:{id:'god',name:'God',cwd:old,isGod:true,sleeping:true,status:'idle',lastSeen:0}}}));
+  assert.equal(manager.changeSleepingAgentProject('god',next).ok,false);
+  assert.equal(manager.changeSleepingAgentProject('__proto__',next).ok,false);
+  assert.equal(manager.changeSleepingAgentProject('a1',path.join(home,'missing')).ok,false);
+  const result=manager.changeSleepingAgentProject('a1',next);
+  assert.equal(result.ok,true);
+  const agent=JSON.parse(fs.readFileSync(p,'utf8')).agents.a1;
+  assert.equal(agent.id,'a1'); assert.equal(agent.name,'A'); assert.equal(agent.role,'developer');
+  assert.equal(agent.cwd,fs.realpathSync(next)); assert.equal(agent.projectFolder,agent.cwd);
+  assert.equal(agent.freshProjectSession,true); assert.equal(agent.sleeping,true);
+  assert.deepEqual(manager.resumeCandidates('a1'),[]);
+  manager.recordSession('a1','old');
+  assert.deepEqual(manager.resumeCandidates('a1'),[]);
+  assert.equal(fs.readFileSync(path.join(old,'keep.txt'),'utf8'),'uncommitted');
+  assert.equal(fs.readFileSync(path.join(home,'hive','agents','a1','memory.md'),'utf8'),'agent notes');
+  manager.finishProjectFolderStart('a1',old);
+  assert.equal(manager.registry().agents.a1.freshProjectSession,true);
+  manager.finishProjectFolderStart('a1',agent.cwd);
+  assert.equal(manager.registry().agents.a1.freshProjectSession,false);
+  assert.equal(manager.registry().agents.a1.projectFolder,agent.cwd);
+});
