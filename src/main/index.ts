@@ -16,6 +16,7 @@ import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { fileBackedMessage } from './submitMessageFile';
 import { PtyManager, type SpawnOptions } from './pty';
+import { revealStartupWindow } from './startupWindow';
 import { createSpawnAgent, type AgentRun, type AgentSpawnOptions, type SpawnResult } from '../core/spawnAgent';
 import { draftForTest } from '../core/integrationTest';
 import { setGitPrivateRoot } from '../core/gitSafe';
@@ -4344,7 +4345,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   }
 
 
-  win.once('ready-to-show', () => win.show());
+  revealStartupWindow(win);
 
   // A link that opens a new window (target=_blank, which the markdown renderer emits) goes to the
   // person's browser and never becomes a window of this app: navigationGuard.ts, on every contents.
