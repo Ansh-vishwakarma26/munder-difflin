@@ -1,0 +1,69 @@
+name: Build isolated Windows Claude MCP bridge
+on:
+  push:
+    branches: [claude-mcp-adapter]
+    paths: ['.github/workflows/claude-mcp-windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Claude MCP adapter
+        run: |
+          python -m pip install -r tools/claude-mcp/requirements.txt
+          python -m unittest discover -s tools/claude-mcp -p test_server.py
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify local bridge
+        run: node --test test/webhook-endpoints.test.cjs
+      - name: Build isolated unsigned app
+        run: |
+          npm run build
+          npx --no-install electron-builder --win --x64 --dir --config.productName="Munder Classic DotBridge" --config.appId="in.munderdiffl.classic.dotbridge" --config.extraMetadata.name="munder-classic-dotbridge" --config.extraMetadata.productName="Munder Classic DotBridge" --config.win.signAndEditExecutable=false
+      - name: Verify package identity and prepare portable folder
+        shell: pwsh
+        run: |
+          node -e "const a=require('@electron/asar'); const p=JSON.parse(a.extractFile('dist/win-unpacked/resources/app.asar','package.json')); if(p.name!=='munder-classic-dotbridge'||p.productName!=='Munder Classic DotBridge') process.exit(1)"
+          if ($LASTEXITCODE) { throw 'Packaged identity not isolated' }
+          if (!(Test-Path -LiteralPath 'dist/win-unpacked/Munder Classic DotBridge.exe')) { throw 'Expected executable absent' }
+          Copy-Item -LiteralPath 'LICENSE','LICENSE-ASSETS','docs/local-dot-bridge.md','tools/dot-bridge.cjs' -Destination 'dist/win-unpacked'
+          New-Item -ItemType Directory -Path 'dist/win-unpacked/claude-mcp' | Out-Null
+          Copy-Item -LiteralPath 'tools/claude-mcp/server.py','tools/claude-mcp/requirements.txt','tools/claude-mcp/test_server.py','tools/claude-mcp/README.md' -Destination 'dist/win-unpacked/claude-mcp'
+          @'
+          @echo off
+          setlocal
+          set "MD_WEBHOOK_LOCAL_ONLY=1"
+          start "" "%~dp0Munder Classic DotBridge.exe"
+          '@ | Set-Content -LiteralPath 'dist/win-unpacked/Start-Local-Bridge.cmd' -Encoding ascii
+          @'
+          This is an unsigned, personal test build. Extract the folder to D:.
+          Launch using Start-Local-Bridge.cmd. The app identity is separate from the
+          installed Munder Difflin, and the launcher disables public webhook tunnels.
+          Create a new empty office on D:; do not choose your existing office.
+          This revision forces owner approval for all local-only webhook traffic.
+          The Claude adapter is in claude-mcp/; it is not started or exposed by this app.
+          The local bridge is off until you create and enable a dedicated strict
+          custom webhook. See local-dot-bridge.md for credential handling and the CLI.
+          Do not bypass any Windows security warning.
+          '@ | Set-Content -LiteralPath 'dist/win-unpacked/README-DotBridge.txt' -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: munder-classic-claude-bridge-windows-x64
+          path: dist/win-unpacked/
+          if-no-files-found: error
+          retention-days: 3
