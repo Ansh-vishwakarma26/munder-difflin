@@ -306,3 +306,13 @@ test('CLI submits a held directive, polls status, and rejects non-local destinat
     assert.equal(seen.length,1);
   } finally {server.stop();}
 });
+
+test('local-only mode cannot auto-dispatch even if a webhook is set to allow-all', () => {
+  const { localBridgeTriggerMode, isAutoAllowed } = loadTs('src/shared/triggers.ts');
+  for (const configured of [undefined,'strict','communication-only','allow-all']) {
+    for (const kind of ['directive','communication']) {
+      assert.equal(isAutoAllowed(localBridgeTriggerMode(configured,true),kind),false);
+    }
+  }
+  assert.equal(localBridgeTriggerMode('allow-all',false),'allow-all');
+});

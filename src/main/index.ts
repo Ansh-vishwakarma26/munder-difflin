@@ -91,7 +91,7 @@ import { sanitizeWebhookTrigger } from '../shared/webhookTrigger';
 import { setTunnelLog } from './tunnel';
 import { missionSummary, processConnectionRequests, type ConnDeps } from './connectionRequests';
 import {
-  classifyInboundKind, isAutoAllowed, webhookBriefing,
+  classifyInboundKind, isAutoAllowed, localBridgeTriggerMode, webhookBriefing,
   CONTEXT_MESSAGE_TOO_LONG, contextMessageOverCap, DEFAULT_CONTEXT_TRIGGER, DEFAULT_TRIGGER_MODE, DEFAULT_WEBHOOK_SCHEMA,
   type ContextRule, type ContextTriggerConfig, type InboundKind,
   type TriggerHistoryEntry, type TriggerMode, type WebhookTrigger
@@ -3747,7 +3747,7 @@ function handleWebhookMessage(msg: WebhookInbound, endpoint: WebhookEndpointRef)
   const trigger = (readConfig().webhookTriggers ?? []).find((t) => t.id === endpoint.id);
   // An endpoint that vanished between the request and this lookup falls back to
   // the STRICTEST mode, never the most permissive one.
-  const mode: TriggerMode = trigger?.mode ?? DEFAULT_TRIGGER_MODE;
+  const mode: TriggerMode = localBridgeTriggerMode(trigger?.mode, process.env.MD_WEBHOOK_LOCAL_ONLY === '1');
   // The caller's own declaration wins; `classifyInboundKind` is the conservative
   // guess for callers that don't declare (it leans 'directive' on purpose).
   const kind: InboundKind = msg.kind ?? classifyInboundKind(msg.message);

@@ -37,6 +37,11 @@ export const TRIGGER_MODES: { value: TriggerMode; label: string; blurb: string }
 
 export const DEFAULT_TRIGGER_MODE: TriggerMode = 'strict';
 
+/** Local bridge requests always wait for the owner, even if a webhook was configured otherwise. */
+export function localBridgeTriggerMode(configured: TriggerMode | undefined, localOnly: boolean): TriggerMode {
+  return localOnly ? 'strict' : (configured ?? DEFAULT_TRIGGER_MODE);
+}
+
 /**
  * What an inbound message is asking for. A *directive* wants the hive to do work;
  * *communication* is informational (a status question, an FYI, a reply).
