@@ -2,7 +2,7 @@ name: Build Windows bug fixes
 on:
   push:
     branches: [classic-bugfixes]
-    paths: ['.github/workflows/agent-folder-windows.yml']
+    paths: ['.github/workflows/agent-folder-windows.yml', 'src/**', 'test/**', 'tools/**']
   workflow_dispatch:
 permissions:
   contents: read

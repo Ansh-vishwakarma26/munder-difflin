@@ -40,7 +40,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const [provider, setProvider] = useState<AgentProvider>(
     inferAgentProvider(agent.command, agent.provider)
   );
-  const [customCommand, setCustomCommand] = useState(inferAgentProvider(agent.command, agent.provider) === 'custom' ? agent.command : '');
+  const [customCommand, setCustomCommand] = useState(inferAgentProvider(agent.command, agent.provider) === 'custom' ? (agent.command ?? '') : '');
   const [commandError, setCommandError] = useState('');
   const [model, setModel] = useState<string | undefined>(agent.model);
   const [description, setDescription] = useState(agent.description);
@@ -60,7 +60,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setAccent(agent.accent);
     setProvider(inferAgentProvider(agent.command, agent.provider));
     setModel(agent.model);
-    setCustomCommand(inferAgentProvider(agent.command, agent.provider) === 'custom' ? agent.command : '');
+    setCustomCommand(inferAgentProvider(agent.command, agent.provider) === 'custom' ? (agent.command ?? '') : '');
     setCommandError('');
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
