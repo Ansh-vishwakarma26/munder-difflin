@@ -8,7 +8,7 @@ import { ensureKilled, hardKillTree } from './procKill';
 import type { AgentLedger } from './staleAgents';
 import { expandTilde } from './fs';
 import { buildPtyEnv } from './ptyEnv';
-import { commonBinDirs, findCommandOnPath, forgetShellLookups, isSafeCommandName, shellPathGeneration, userShellPath, windowsFallbackCandidates } from './shellEnv';
+import { commonBinDirs, findCommandOnPath, forgetShellLookups, isCommandFile, isSafeCommandName, shellPathGeneration, userShellPath, windowsFallbackCandidates } from './shellEnv';
 
 /** APPEND the hive's bundled-node dir (`<HIVE_ROOT>/bin/runtime`, which holds a
  *  shim literally named `node`) to a child's PATH.
@@ -665,7 +665,7 @@ export class PtyManager {
     // Trust a positive hit only while the binary still exists (uninstall/update
     // between spawns must re-probe rather than hand out a dead path) and the
     // PATH it was found on is still the one in use.
-    if (cached && cached.gen === gen && existsSync(cached.path)) return cached;
+    if (cached && cached.gen === gen && isCommandFile(cached.path)) return cached;
     const res = this.resolveCommandUncached(command);
     if (res.found) this.resolvedCommands.set(command, { ...res, gen });
     else this.resolvedCommands.delete(command);
@@ -674,8 +674,8 @@ export class PtyManager {
 
   private resolveCommandUncached(command: string): { path: string; found: boolean } {
     // Already an absolute/relative path (Unix `/` or Windows `\`) — pass through;
-    // `found` reflects whether that path actually exists on disk.
-    if (command.includes('/') || command.includes('\\')) return { path: command, found: existsSync(command) };
+    // `found` reflects whether that path names a file on disk.
+    if (command.includes('/') || command.includes('\\')) return { path: command, found: isCommandFile(command) };
     // Only a plain command name is resolved against PATH. Anything else is
     // refused here so it never reaches `which`/`where`; `found:false` makes the
     // caller treat it as missing.
@@ -701,12 +701,12 @@ export class PtyManager {
           if (dot <= sep) return false; // no extension on the basename
           return pathExts.includes(p.slice(dot).toUpperCase());
         };
-        const exe = lines.find((p) => isExecutable(p) && existsSync(p));
+        const exe = lines.find((p) => isExecutable(p) && isCommandFile(p));
         if (exe) return { path: exe, found: true };
       } catch { /* fall through */ }
       // Common Windows install locations (npm global = %APPDATA%\npm\<cmd>.cmd).
       const winCandidates = windowsFallbackCandidates(command);
-      for (const c of winCandidates) if (existsSync(c)) return { path: c, found: true };
+      for (const c of winCandidates) if (isCommandFile(c)) return { path: c, found: true };
       // Last resort — let node-pty try; will fail with ENOENT if missing.
       return { path: command, found: false };
     }
@@ -717,7 +717,7 @@ export class PtyManager {
     if (onPath) return { path: onPath, found: true };
     // Common explicit locations
     const candidates = commonBinDirs(process.env.HOME ?? '').map((d) => `${d}/${command}`);
-    for (const c of candidates) if (existsSync(c)) return { path: c, found: true };
+    for (const c of candidates) if (isCommandFile(c)) return { path: c, found: true };
     // Last resort — let node-pty try; will fail with ENOENT if missing.
     return { path: command, found: false };
   }

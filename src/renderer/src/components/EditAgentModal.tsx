@@ -3,6 +3,7 @@ import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
 import { CharacterPicker } from './CharacterPicker';
 import { ProviderLogo } from './ProviderLogo';
+import { customEngineCommand } from '@shared/commandLine';
 import { useStore, type Agent } from '@/store/store';
 import type { OfficeCharacterName } from '@/scene/office/castRoster';
 import { type AccentColorName } from '@/design/tokens';
@@ -39,6 +40,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const [provider, setProvider] = useState<AgentProvider>(
     inferAgentProvider(agent.command, agent.provider)
   );
+  const [customCommand, setCustomCommand] = useState(inferAgentProvider(agent.command, agent.provider) === 'custom' ? agent.command : '');
+  const [commandError, setCommandError] = useState('');
   const [model, setModel] = useState<string | undefined>(agent.model);
   const [description, setDescription] = useState(agent.description);
   const [goal, setGoal] = useState(agent.goal ?? '');
@@ -57,6 +60,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     setAccent(agent.accent);
     setProvider(inferAgentProvider(agent.command, agent.provider));
     setModel(agent.model);
+    setCustomCommand(inferAgentProvider(agent.command, agent.provider) === 'custom' ? agent.command : '');
+    setCommandError('');
     setDescription(agent.description);
     setGoal(agent.goal ?? '');
     setProjectFolder(agent.cwd);
@@ -65,7 +70,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
   const pickProvider = (id: AgentProvider) => {
     setProvider(id);
-    if (!config) {
+    setCommandError('');
+    if (id === 'custom' || !config) {
       setModel(undefined);
       return;
     }
@@ -75,7 +81,8 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
   const preset = providerPreset(provider);
   // The Engine note is said only once the provider or model differs from the agent's (0.5.8, god, 9 Nov 2026).
-  const engineEdited = provider !== inferAgentProvider(agent.command, agent.provider) || (model ?? '') !== (agent.model ?? '');
+  const engineEdited = provider !== inferAgentProvider(agent.command, agent.provider) || (model ?? '') !== (agent.model ?? '') ||
+    (provider === 'custom' && customCommand.trim() !== agent.command);
 
   const canChangeFolder = !!agent.sleeping && !agent.waking && !agent.isGod && !agent.isAssistant && !agent.worktreePath;
   const chooseProject = async () => {
@@ -89,6 +96,10 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
   const save = async () => {
     if (saving) return;
     setFolderError('');
+    setCommandError('');
+    const custom = provider === 'custom' ? customEngineCommand(customCommand) : null;
+    if (provider === 'custom' && !custom) { setCommandError('Enter an installed CLI command.'); return; }
+    if (provider !== 'custom' && engineEdited && !config) { setCommandError('Engine settings are not available yet. Try again.'); return; }
     setSaving(true);
     let folderPatch: Partial<Agent> = {};
     let folderWarning: string | undefined;
@@ -108,9 +119,9 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
     const trimmedName = name.trim() || agent.name;
     const trimmedDescription = description.trim() || 'a fresh harness';
     const trimmedGoal = goal.trim();
-    const command = config && engineEdited
+    const command = custom ?? (config && engineEdited
       ? buildSpawnCommand(config, model, provider)
-      : agent.command;
+      : agent.command);
 
     updateAgent(agent.id, {
       ...folderPatch,
@@ -231,6 +242,18 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
                   })}
                 </div>
               </Row>
+
+              {provider === 'custom' && (
+                <Row label="Command">
+                  <input
+                    value={customCommand}
+                    onChange={(e) => { setCustomCommand(e.target.value); setCommandError(''); }}
+                    placeholder="Your installed CLI and arguments"
+                    style={inputStyle}
+                  />
+                </Row>
+              )}
+              {commandError && <span role="alert" style={{ fontSize: 12, color: 'var(--cth-coral)' }}>{commandError}</span>}
 
               {preset.supportsModel && (
                 <Row label="Model">

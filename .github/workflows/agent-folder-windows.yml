@@ -1,7 +1,7 @@
-name: Build Windows agent folder switch
+name: Build Windows bug fixes
 on:
   push:
-    branches: [existing-agent-folder]
+    branches: [classic-bugfixes]
     paths: ['.github/workflows/agent-folder-windows.yml']
   workflow_dispatch:
 permissions:
@@ -29,8 +29,8 @@ jobs:
           python -m unittest discover -s tools/claude-mcp -p test_server.py
       - name: Install locked dependencies
         run: npm ci
-      - name: Verify folder switch and local bridge
-        run: node --test test/agent-project-folder.test.cjs test/webhook-endpoints.test.cjs
+      - name: Verify engine fixes, folder switch and local bridge
+        run: node --test test/command-name-validation.test.cjs test/custom-engine-edit.test.cjs test/windows-command-fallback.test.cjs test/agent-project-folder.test.cjs test/webhook-endpoints.test.cjs
       - name: Type check
         run: npm run typecheck
       - name: Build isolated unsigned app
@@ -66,7 +66,7 @@ jobs:
           '@ | Set-Content -LiteralPath 'dist/win-unpacked/README-DotBridge.txt' -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
-          name: munder-classic-agent-folders-windows-x64
+          name: munder-classic-bugfixes-windows-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 3

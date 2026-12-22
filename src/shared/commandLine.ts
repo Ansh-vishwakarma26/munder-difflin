@@ -27,3 +27,10 @@ export function tokenizeCommand(command: string): string[] {
 export function joinCommandLine(parts: string[]): string {
   return parts.map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ');
 }
+
+/** Explicit custom engines must not silently become the configured default. */
+export function customEngineCommand(value: string): string | null {
+  const command = value.trim();
+  const [exe] = tokenizeCommand(command);
+  return exe && exe !== '.' && exe !== '..' ? command : null;
+}

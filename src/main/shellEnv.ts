@@ -1,4 +1,4 @@
-import { accessSync, constants as fsConstants, existsSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { delimiter, isAbsolute, join, win32 } from 'node:path';
 
@@ -254,7 +254,12 @@ export function findCommandOnPath(command: string, pathValue: string): string | 
  *  or `\`) before this, so the only input that reaches a resolver is meant to be
  *  a bare binary name. */
 export function isSafeCommandName(command: string): boolean {
-  return /^[A-Za-z0-9._+-]+$/.test(command);
+  return command !== '.' && command !== '..' && /^[A-Za-z0-9._+-]+$/.test(command);
+}
+
+/** CLI resolution must return files, never directories. Symlinked CLI files remain valid. */
+export function isCommandFile(path: string): boolean {
+  try { return statSync(path).isFile(); } catch { return false; }
 }
 
 interface WindowsFallbackLocation {
@@ -316,7 +321,7 @@ function whereAsync(command: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile('where', [command], { encoding: 'utf8', timeout: 3000 }, (_error, stdout) => {
       const resolvedPath = String(stdout ?? '').trim().split(/\r?\n/)[0];
-      resolve(resolvedPath && existsSync(resolvedPath) ? resolvedPath : null);
+      resolve(resolvedPath && isCommandFile(resolvedPath) ? resolvedPath : null);
     });
   });
 }
@@ -345,7 +350,7 @@ export async function resolveCommands(commands: readonly string[]): Promise<Map<
       ? windowsFallbackCandidates(command)
       : commonBinDirs(process.env.HOME ?? '').map((d) => `${d}/${command}`);
     for (const candidate of candidates) {
-      if (candidate && existsSync(candidate)) { found.set(command, candidate); break; }
+      if (candidate && isCommandFile(candidate)) { found.set(command, candidate); break; }
     }
   }
   return found;
@@ -364,15 +369,15 @@ export function resolveCommand(command: string): string {
     try {
       const res = spawnSync('where', [command], { encoding: 'utf8', timeout: 3000 });
       const path = (res.stdout ?? '').trim().split(/\r?\n/)[0];
-      if (path && existsSync(path)) return path;
+      if (path && isCommandFile(path)) return path;
     } catch { /* fall through */ }
     const winCandidates = windowsFallbackCandidates(command);
-    for (const c of winCandidates) if (existsSync(c)) return c;
+    for (const c of winCandidates) if (isCommandFile(c)) return c;
     return command;
   }
   const onPath = findCommandOnPath(command, userShellPath());
   if (onPath) return onPath;
   const candidates = commonBinDirs(process.env.HOME ?? '').map((d) => `${d}/${command}`);
-  for (const c of candidates) if (existsSync(c)) return c;
+  for (const c of candidates) if (isCommandFile(c)) return c;
   return command;
 }

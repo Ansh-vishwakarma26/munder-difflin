@@ -50,6 +50,8 @@ test('a name carrying any character outside a plain command name is rejected', (
     'claude$IFS',
     'a&b',
     '',
+    '.',
+    '..',
   ]) {
     assert.equal(isSafeCommandName(bad), false, `${JSON.stringify(bad)} must be rejected`);
   }
@@ -106,13 +108,15 @@ test('resolveCommand returns a non-plain name unchanged — it never reaches the
 test('pty.ts resolver validates before which/where', () => {
   const src = readSrc('src/main/pty.ts');
   // The guard must sit in resolveCommandUncached and precede the spawnSync('where')
-  // and the captureFromLoginShell(`which …`) calls, and `where` must not run under
+  // and the findCommandOnPath calls, and `where` must not run under
   // a shell (which would re-parse the argument).
   assert.match(src, /if \(!isSafeCommandName\(command\)\) return \{ path: command, found: false \};/);
   assert.doesNotMatch(src, /spawnSync\('where', \[command\], \{ encoding: 'utf8', timeout: 3000, shell: true \}\)/);
   const guardAt = src.indexOf('if (!isSafeCommandName(command)) return { path: command, found: false };');
-  const whichAt = src.indexOf('captureFromLoginShell(`which ${command}`)');
-  assert.ok(guardAt > 0 && whichAt > guardAt, 'the guard must precede the `which` interpolation');
+  const whereAt = src.indexOf("spawnSync('where', [command]", guardAt);
+  const pathWalkAt = src.indexOf('findCommandOnPath(command, userShellPath())', guardAt);
+  assert.ok(guardAt > 0 && whereAt > guardAt && pathWalkAt > guardAt, 'the guard must precede both lookup paths');
+  assert.doesNotMatch(src, /captureFromLoginShell\(`which /);
 });
 
 test('index.ts validates the bin at the spawn-request intake', () => {
@@ -123,4 +127,18 @@ test('index.ts validates the bin at the spawn-request intake', () => {
   const guardAt = src.indexOf('if (!isSafeCommandName(bin) && !isAbsolute(bin)) {');
   const availAt = src.indexOf('if (!ptyManager.isCommandAvailable(bin))');
   assert.ok(guardAt > 0 && availAt > guardAt, 'the guard must precede isCommandAvailable(bin)');
+});
+
+test('directories are not installed commands, even when named like executables', () => {
+  const os = require('node:os');
+  const { isCommandFile } = loadTs('src/main/shellEnv.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'md-command-file-'));
+  try {
+    const dir = path.join(root, 'worker.exe');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(root, 'worker.cmd'), 'echo hi');
+    assert.equal(isCommandFile(dir), false);
+    assert.equal(isCommandFile(path.join(root, 'worker.cmd')), true);
+    assert.equal(isCommandFile(path.join(root, 'absent')), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
