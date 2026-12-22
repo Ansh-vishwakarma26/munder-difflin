@@ -20,6 +20,8 @@ import {
   boxHoldsTail,
   inputBoxEmpty,
   inputBoxText,
+  openCodeInputBoxText,
+  openCodeStillPending,
   PTY_FINAL_WAIT_MS,
   PTY_PROOF_POLL_MS,
   promptOnScreen,
@@ -392,10 +394,10 @@ export class PtySubmitter {
         // A press alone, a beat after a stuck delivery, presses only on our own
         // text: the box may since hold a person's. Codex checks its composer
         // below; a terminal never opened holds no person's text.
-        if (req.pressOnly && req.provider !== 'codex' && p.pooled && !(p.lines && submitStillPending(p.lines, req.text) === true)) return false;
+        if (req.pressOnly && req.provider !== 'codex' && p.pooled && !(p.lines && (req.provider === 'opencode' ? openCodeStillPending(p.lines, req.text) : submitStillPending(p.lines, req.text)) === true)) return false;
         return this.codexScreenOk(req, p, 'press');
       },
-      ...(req.provider === 'codex' ? { stillPending: codexStillPending } : {})
+      ...(req.provider === 'codex' ? { stillPending: codexStillPending } : req.provider === 'opencode' ? { stillPending: openCodeStillPending } : {})
     };
     // Our own text already at the end of Codex's composer (typed by an earlier pass, put back there by Codex): one
     // Return on it, never typed again and never held on (Kevin, b6k). Its proof settles it, once.
@@ -405,7 +407,7 @@ export class PtySubmitter {
     // any text that ends as one (the renderer's idle nudge goes as 'queue').
     const ids = wakeIds(originalText);
     const wake = req.source === 'nudge' || ids.filed.length > 0 || ids.yours.length > 0;
-    const result = await typeAndSubmit(io, { text: req.text, encoding, idle, pressOnly: req.pressOnly, wake });
+    const result = await typeAndSubmit(io, { text: req.text, encoding, idle, pressOnly: req.pressOnly, wake, openCodeMini: req.provider === 'opencode' });
     // Crossed out while main had it. Not typed (safeToType said so): it ends here. Typed before the cross, or
     // a press only pass on words already there: no Enter from here again, and the next send waits while they are in
     // the box. Unless the CLI took it before the cross reached here: then it went, and the outcome says so.
@@ -500,14 +502,14 @@ export class PtySubmitter {
     if (left.pid !== info.pid) { this.unproved.delete(req.ptyId); return true; }
     const inBox = async (): Promise<boolean | null> => {
       const lines = (await this.deps.probe(req.ptyId, grid).catch(() => null))?.lines;
-      return lines ? submitStillPending(lines, left.text) : null;
+      return lines ? (req.provider === 'opencode' ? openCodeStillPending(lines, left.text) : submitStillPending(lines, left.text)) : null;
     };
     // Never typed onto text in the box (Pam b8r6, cycle 6: B went in after A, one prompt). The earlier send is
     // let go only when its CLI reported it, or the box is seen empty; with no window, nobody can see a box.
     if (this.deps.proof.promptSeen(req.agentId, left.typedAt, promptTail(left.text))) { this.unproved.delete(req.ptyId); return true; }
     const seen = await this.deps.probe(req.ptyId, grid).catch(() => null);
     if (seen === undefined) { this.unproved.delete(req.ptyId); return true; }
-    const raw = seen?.lines ? inputBoxText(seen.lines) : null;
+    const raw = seen?.lines ? (req.provider === 'opencode' ? openCodeInputBoxText(seen.lines) : inputBoxText(seen.lines)) : null;
     if (raw !== null && inputBoxEmpty(raw)) { this.unproved.delete(req.ptyId); return true; }
     // Something else in the box, or a box that cannot be read: held. Ours gets its one Enter below.
     if (raw === null || !boxHoldsTail(raw, left.text, 'in')) return false;

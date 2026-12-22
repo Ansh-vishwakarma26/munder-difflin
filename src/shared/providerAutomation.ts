@@ -482,6 +482,8 @@ export interface SubmitPlan {
    *  typed again ('gone'). Any other text is not: it may be an instruction a
    *  person already sent, or cleared on purpose. */
   wake?: boolean;
+  /** Observe the new OpenCode mini editor before pressing Enter. */
+  openCodeMini?: boolean;
 }
 
 /**
@@ -589,7 +591,14 @@ export async function typeAndSubmit(io: SubmitIo, plan: SubmitPlan): Promise<Sub
     presses += 1;
   };
 
-  if (!plan.pressOnly) await io.sleep(PTY_SUBMIT_DELAY_MS);
+  if (!plan.pressOnly) {
+    await io.sleep(PTY_SUBMIT_DELAY_MS);
+    if (plan.openCodeMini) {
+      const lines = await io.screen();
+      const box = lines ? openCodeMiniBox(lines) : null;
+      if (box !== null && boxHoldsTail(box, text, 'end')) seen = true;
+    }
+  }
   await press();
   const once = enc.slash;
   const maxAttempts = once ? 1 : PTY_SUBMIT_MAX_PRESSES;
@@ -708,6 +717,36 @@ const INPUT_CHROME = /[\u2500-\u257F\s>\u276F\u203A$#|]/g;
 /** The raw lines inside the input box (between the last two box rules), or
  *  null when the screen draws no box. Used to see whether the TUI has read a
  *  keystroke: the box changes when it does. */
+/** OpenCode v2 mini has a borderless composer: one or more ┃ rows, then
+ * a blank separator and an idle footer. A narrow terminal clips the footer
+ * before ctrl+p menu; the context meter still identifies that footer.
+ * Deliberately do not read the busy footer (esc stop/interrupt), transcript
+ * echoes, or a footer above a modal. A missing composer is unknown, not empty. */
+export function openCodeMiniBox(screen: readonly string[]): string | null {
+  let foot = screen.length - 1;
+  while (foot >= 0 && !screen[foot].trim()) foot--;
+  if (foot < 0) return null;
+  const footer = screen[foot].trim();
+  if (!/^(?:Build|Plan|Default)\s+·\s+\S/.test(footer)) return null;
+  if (!/(?:\bctrl\+p\s+menu$|\b\d+(?:\.\d+)?[KMB]?\s*\(\d+%\)(?:\s+·\s+[^\r\n]+)*$)/i.test(footer)) return null;
+  let end = foot;
+  if (end > 0 && !screen[end - 1].trim()) end--;
+  let top = end;
+  while (top > 0 && /^\s*┃(?: |$)/.test(screen[top - 1])) top--;
+  if (top === end) return null;
+  const box = screen.slice(top, end).map((l) => l.replace(/^\s*┃ ?/, '').replace(/\s+$/, '')).join('\n');
+  return box.trim() === 'Ask anything, / for commands, @ for context…' ? '' : box;
+}
+
+export function openCodeInputBoxText(screen: readonly string[]): string | null {
+  return openCodeMiniBox(screen) ?? openCodeBox(screen)?.text ?? null;
+}
+
+export function openCodeStillPending(screen: readonly string[], text: string): boolean | null {
+  const raw = openCodeInputBoxText(screen);
+  return raw === null ? null : boxHoldsTail(raw, text, 'in');
+}
+
 export function inputBoxText(screen: readonly string[]): string | null {
   const rules: number[] = [];
   screen.forEach((line, i) => { if (isBoxRule(line)) rules.push(i); });
