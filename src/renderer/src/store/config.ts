@@ -296,14 +296,15 @@ let CATALOG: ModelCatalog = BAKED;
 
 export { mergeCatalogModels };
 
-export function applyRemoteModelCatalog(remote: ModelCatalog | null): boolean {
+export function applyRemoteModelCatalog(remote: ModelCatalog | null, localOpenCode?: CatalogModel[] | null): boolean {
   const providers: Record<string, CatalogModel[]> = { ...BAKED.providers };
   if (remote) {
     for (const [name, list] of Object.entries(remote.providers)) {
       providers[name] = mergeCatalogModels(BAKED.providers[name] ?? [], list);
     }
   }
-  const next: ModelCatalog = remote ? { version: BAKED.version, providers } : BAKED;
+  if (localOpenCode?.length) providers.opencode = localOpenCode;
+  const next: ModelCatalog = remote || localOpenCode?.length ? { version: BAKED.version, providers } : BAKED;
   if (JSON.stringify(next) === JSON.stringify(CATALOG)) return false;
   CATALOG = next;
   return true;
@@ -321,10 +322,10 @@ export const MODEL_CATALOG_EVENT = 'cth:model-catalog';
  *  Settings action can force a refresh, and so the tests can drive it. */
 export async function refreshModelCatalog(force = false): Promise<boolean> {
   try {
-    const bridge = (globalThis as { cth?: { modelCatalog?: (force?: boolean) => Promise<{ catalog: ModelCatalog | null }> } }).cth;
+    const bridge = (globalThis as { cth?: { modelCatalog?: (force?: boolean) => Promise<{ catalog: ModelCatalog | null; localOpenCode?: CatalogModel[] | null }> } }).cth;
     if (!bridge?.modelCatalog) return false;
-    const { catalog } = await bridge.modelCatalog(force);
-    const changed = applyRemoteModelCatalog(catalog);
+    const { catalog, localOpenCode } = await bridge.modelCatalog(force);
+    const changed = applyRemoteModelCatalog(catalog, localOpenCode);
     if (changed && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(MODEL_CATALOG_EVENT));
     }

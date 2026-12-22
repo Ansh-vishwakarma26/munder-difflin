@@ -1,3 +1,4 @@
+import { useModelCatalogUpdates } from '@/hooks/useModelCatalogUpdates';
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { namedAgentId } from '@shared/tempAgent';
@@ -170,6 +171,7 @@ export interface AddAgentModalProps {
 }
 
 export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModalProps) {
+  const refreshModels = useModelCatalogUpdates();
   const { t: tr } = useTranslation();
   const rtl = useRtl();
   const kit = useKitOn();
@@ -959,6 +961,7 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
                     </Row>
 
                     {preset.supportsModel && <Row label={tr('addAgent.model')}>
+                      {provider === 'opencode' && <button type="button" onClick={refreshModels}>Refresh connected models</button>}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {(() => {
                           // An imported hire may name a model newer than this picker's

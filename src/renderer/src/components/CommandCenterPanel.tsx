@@ -1,3 +1,4 @@
+import { useModelCatalogUpdates } from '@/hooks/useModelCatalogUpdates';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelPanel } from './PixelPanel';
@@ -335,6 +336,7 @@ export function CommandCenterPanel({ agent, fullscreen = false }: { agent: Agent
 // ─── Floor tab — roster, model, dispatch, dirs, assistant ────────────────────
 
 function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
+  const refreshModels = useModelCatalogUpdates();
   const { t } = useTranslation();
   const rtl = useRtl();
   const agents = useStore((s) => s.agents);
@@ -964,6 +966,7 @@ function FloorTab({ seed }: { seed: { text: string; seq: number } }) {
                     <option key={m.label} value={m.id ?? ''}>{m.label}</option>
                   ))}
                 </Select>
+                {engineProvider === 'opencode' && <PixelButton size="sm" variant="secondary" onClick={refreshModels}>refresh models</PixelButton>}
                 <PixelButton
                   variant="secondary"
                   size="sm"

@@ -30,7 +30,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Verify startup window and engine fixes
-        run: node --test test/command-name-validation.test.cjs test/custom-engine-edit.test.cjs test/startup-window.test.cjs test/windows-command-fallback.test.cjs test/agent-project-folder.test.cjs test/webhook-endpoints.test.cjs
+        run: node --test test/command-name-validation.test.cjs test/custom-engine-edit.test.cjs test/startup-window.test.cjs test/portable-opencode.test.cjs test/windows-command-fallback.test.cjs test/agent-project-folder.test.cjs test/webhook-endpoints.test.cjs
       - name: Type check
         run: npm run typecheck
       - name: Build isolated unsigned app
@@ -50,6 +50,7 @@ jobs:
           @echo off
           setlocal
           set "MD_WEBHOOK_LOCAL_ONLY=1"
+          if not defined MD_OPENCODE_V2_ROOT if exist "D:\OpenCodeV2\opencode.exe" set "MD_OPENCODE_V2_ROOT=D:\OpenCodeV2"
           start "" "%~dp0Munder Classic DotBridge.exe"
           '@ | Set-Content -LiteralPath 'dist/win-unpacked/Start-Local-Bridge.cmd' -Encoding ascii
           @'
@@ -66,7 +67,7 @@ jobs:
           '@ | Set-Content -LiteralPath 'dist/win-unpacked/README-DotBridge.txt' -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
-          name: munder-classic-startup-windows-x64
+          name: munder-classic-opencode-v2-windows-x64
           path: dist/win-unpacked/
           if-no-files-found: error
           retention-days: 3

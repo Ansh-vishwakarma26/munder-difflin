@@ -1180,7 +1180,7 @@ const api = {
    *  and cached, so a new model needs a JSON edit rather than a release. A null
    *  catalog means the renderer keeps the list compiled into the build. */
   modelCatalog: (force?: boolean): Promise<{
-    catalog: ModelCatalog | null; fetchedAt: number; stale: boolean;
+    catalog: ModelCatalog | null; fetchedAt: number; stale: boolean; localOpenCode?: import('../shared/modelCatalogPayload').CatalogModel[] | null;
   }> => ipcRenderer.invoke('models:catalog', force),
   /** Skills already installed for the coding agents on this machine. */
   skillsLocal: (cwd?: string): Promise<LocalSkill[]> => ipcRenderer.invoke('skills:local', cwd),

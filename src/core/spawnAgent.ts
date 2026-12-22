@@ -13,6 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve, sep, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { resolveCommand as resolveCliCommand } from '../main/shellEnv';
+import { portableOpenCode, portableOpenCodeArgs, portableOpenCodeModels, portableSelectedModel, usesPortableOpenCode } from '../main/portableOpenCode';
 import { releaseClaudeSession } from '../main/claudeSessionRelease';
 import { effectiveMcp, enabledCustomMcp, sanitizeAgentMcp } from '../shared/agentMcp';
 import { skillsOffFor, skillsOffSupported } from '../shared/agentSkills';
@@ -201,6 +202,21 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // record and downstream provider-aware steps agree on one value.
     const provider = inferAgentProvider(opts.command, opts.provider ?? opts.hive?.provider);
     const claudeProvider = isClaudeProvider(provider);
+    const candidateOpenCode = provider === 'opencode' && !opts.installNow && !opts.loginScript ? portableOpenCode() : null;
+    const ocV2 = candidateOpenCode && usesPortableOpenCode(opts.command, candidateOpenCode.root) ? candidateOpenCode : null;
+    if (ocV2) {
+      try {
+        const planned = portableOpenCodeArgs(opts.args ?? []);
+        const selected = portableSelectedModel(planned);
+        if (selected) {
+          const models = await portableOpenCodeModels();
+          if (!models?.some((model) => model.id === selected)) {
+            return { ok: false, error: 'Selected OpenCode model is unavailable. Connect its provider or refresh the model list first.' };
+          }
+        }
+      } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Invalid OpenCode model.' }; }
+      opts.command = ocV2.executable;
+    }
     opts.provider = provider;
     if (opts.hive) opts.hive = { ...opts.hive, provider };
     // Activation-funnel entry (v0.4.6): every spawn REQUEST, so (attempted − spawned)
@@ -224,7 +240,7 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // this id, so when the install PTY exits teardownPty is a harmless no-op (the agent
     // isn't archived and no worktree is torn down) before the relaunch takes over.
     {
-      const bin = opts.command.trim().split(/\s+/)[0] || opts.command;
+      const bin = ocV2?.executable ?? (opts.command.trim().split(/\s+/)[0] || opts.command);
       // Batch 2, the same rule for the setup panel: an ordinary start of this
       // id (a Restart on a good line, the Start button's own spawn) ends any
       // install or sign in step still recorded, so no panel sits over a
@@ -683,6 +699,11 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
         error: 'Existing session could not be resumed; no replacement process was started.',
         ...(resumeNotFound ? { resumeNotFound: true } : {})
       };
+    }
+    if (ocV2) {
+      try { opts.args = portableOpenCodeArgs(opts.args ?? []); }
+      catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Invalid OpenCode model.' }; }
+      opts.env = { ...(opts.env ?? {}), ...ocV2.env };
     }
     // Remember which agent owns this PTY so closing the tab can archive it. A
     // live terminal means active — ensureAgent above already cleared `archived`.

@@ -178,6 +178,7 @@ import { isFloorState, type FloorState } from '../shared/hivePicker';
 import { freshAfterFailedResume, freshOrSignIn, resumeRefusal, withoutResume } from '../shared/resumeRetry';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
+import { portableOpenCodeModels } from './portableOpenCode';
 import {
   CODEX_REMOTE_SOCKET_RELATIVE,
   codexRemoteAliasPath,
@@ -6005,8 +6006,13 @@ ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
  *  new model reaches installed copies without a release. Validated in
  *  shared/modelCatalogPayload; a null catalog means "keep the baked one". */
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
-ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
-  loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
+ipcMain.handle('models:catalog', async (_evt, force: unknown) => {
+  const [result, localOpenCode] = await Promise.all([
+    loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }),
+    portableOpenCodeModels(force === true)
+  ]);
+  return { ...result, localOpenCode };
+});
 
 
 /** Reveal a skill on disk. `openExternal` is deliberately https-only, so a

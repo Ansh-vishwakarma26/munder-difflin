@@ -1,3 +1,4 @@
+import { useModelCatalogUpdates } from '@/hooks/useModelCatalogUpdates';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { PixelPanel } from './PixelPanel';
 import { PixelButton } from './PixelButton';
@@ -31,6 +32,7 @@ export interface EditAgentModalProps {
  * via updateAgent (engine changes apply on the next restart).
  */
 export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
+  const refreshModels = useModelCatalogUpdates();
   const updateAgent = useStore((s) => s.updateAgent);
   const [config, setConfig] = useState<HarnessConfig | null>(null);
 
@@ -257,6 +259,7 @@ export function EditAgentModal({ agent, onClose }: EditAgentModalProps) {
 
               {preset.supportsModel && (
                 <Row label="Model">
+                  {provider === 'opencode' && <button type="button" onClick={refreshModels}>Refresh connected models</button>}
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {(() => {
                       const known = modelsForProvider(provider);
