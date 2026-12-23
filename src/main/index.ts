@@ -22,6 +22,7 @@ import { setGitPrivateRoot } from '../core/gitSafe';
 import { writeFleet } from '../core/fleet';
 import { createElectronHost } from './electronHost';
 import { installWindowHealth, installProcessHealth, logQuitPromptDecision } from './rendererHealth';
+import { revealStartupWindow } from './startupWindow';
 import { AgentLedger, sweepStaleAgents, takePreviousLedger } from './staleAgents';
 import { CodexDaemons } from './codexDaemons';
 import { resolveCommand as resolveCliCommand, isSafeCommandName, shellPathGeneration, shellPathReady } from './shellEnv';
@@ -4454,7 +4455,7 @@ function createWindow(opts: { floor?: boolean } = {}): BrowserWindow {
   }
 
 
-  win.once('ready-to-show', () => win.show());
+  revealStartupWindow(win);
 
   // A link that opens a new window (target=_blank, which the markdown renderer emits) goes to the
   // person's browser and never becomes a window of this app: navigationGuard.ts, on every contents.
